@@ -223,6 +223,10 @@ html,body{height:100%;margin:0;overflow:hidden;background:#0d2437;
   #boost{width:64px;height:64px;font-size:11px}
   #boost svg{width:24px;height:24px}
 }
+.codeBox{width:100%;height:58px;resize:none;border-radius:12px;border:2px solid #e0c9a0;
+  background:#fffaf0;color:#4a381f;font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;
+  padding:7px 9px;box-sizing:border-box;word-break:break-all}
+.codeBox:focus{outline:none;border-color:#5fd38d}
 </style>
 </head>
 <body>
@@ -293,6 +297,14 @@ html,body{height:100%;margin:0;overflow:hidden;background:#0d2437;
   <div class="kv"><span>Temps de jeu</span><b id="stTime">0 min</b></div>
   <div class="kv"><span>Canots</span><b id="stRods">1</b></div>
   <div class="kv"><span>Sauvegarde</span><b id="stSave">—</b></div>
+  <div class="hr"></div>
+  <div class="opt" style="font-size:12.5px;opacity:.8;padding:0 2px 4px"><span>Transporter la partie</span></div>
+  <textarea id="saveCode" class="codeBox" spellcheck="false" placeholder="Le code de sauvegarde apparaît ici, ou colle le tien ici."></textarea>
+  <div class="btns" style="gap:8px">
+    <button class="btn" id="saveExport">Exporter</button>
+    <button class="btn gold" id="saveImport">Importer</button>
+  </div>
+  <div class="small" id="saveHint" style="text-align:left;padding:0 2px 4px;line-height:1.3">Exporte sur un appareil, colle sur l'autre : la partie suit.</div>
   <div class="hr"></div>
   <div class="btns"><button class="btn" id="setClose">Fermer</button></div>
   <div class="btns"><button class="btn warn" id="setReset">Réinitialiser…</button></div>
@@ -921,6 +933,34 @@ function saveGame() {
     localStorage.setItem(SAVE_KEY, JSON.stringify(data));
     return true;
   } catch (e) { return false; }
+}
+
+/* ============================================================
+   EXPORT / IMPORT DE SAUVEGARDE
+   ============================================================ */
+const SAVE_CODE_PREFIX = 'PP1.';
+function exportSaveCode() {
+  try {
+    saveGame();
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return '';
+    return SAVE_CODE_PREFIX + btoa(unescape(encodeURIComponent(raw)));
+  } catch (e) { return ''; }
+}
+function importSaveCode(code) {
+  let c = String(code || '').replace(/\s+/g, '');
+  if (c.indexOf(SAVE_CODE_PREFIX) !== 0) return 'format';
+  let json = '';
+  try { json = decodeURIComponent(escape(atob(c.slice(SAVE_CODE_PREFIX.length)))); }
+  catch (e) { return 'decode'; }
+  let d = null;
+  try { d = JSON.parse(json); } catch (e) { return 'json'; }
+  if (!d || typeof d !== 'object' || !d.v) return 'contenu';
+  try {
+    localStorage.setItem(SAVE_KEY, json);
+    S.lastSeen = Date.now();
+  } catch (e) { return 'stockage'; }
+  return 'ok';
 }
 
 function loadGame() {
@@ -5717,6 +5757,45 @@ function bindUI() {
     $('swFx').classList.toggle('on', S.settings.reduceFx);
     FX.reduce = S.settings.reduceFx;
     saveGame();
+  });
+  $('saveExport').addEventListener('click', () => {
+    const code = exportSaveCode();
+    const box = $('saveCode');
+    if (!code) { $('saveHint').textContent = 'Stockage local indisponible : impossible d\'exporter ici.'; return; }
+    box.value = code;
+    try { box.select(); box.setSelectionRange(0, code.length); } catch (e) { }
+    const done = () => {
+      $('saveHint').textContent = 'Code copié (' + code.length + ' caractères). Colle-le sur l\'autre appareil, puis Importer.';
+      banner('Sauvegarde copiée');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(done, () => {
+        try { document.execCommand('copy'); done(); }
+        catch (e) { $('saveHint').textContent = 'Sélectionne le code ci-dessus et copie-le à la main.'; }
+      });
+    } else {
+      try { document.execCommand('copy'); done(); }
+      catch (e) { $('saveHint').textContent = 'Sélectionne le code ci-dessus et copie-le à la main.'; }
+    }
+  });
+  $('saveImport').addEventListener('click', () => {
+    const code = ($('saveCode').value || '').trim();
+    if (!code) { $('saveHint').textContent = 'Colle d\'abord un code de sauvegarde.'; return; }
+    const res = importSaveCode(code);
+    if (res === 'ok') {
+      $('saveHint').textContent = 'Sauvegarde importée — rechargement…';
+      banner('Sauvegarde importée');
+      setTimeout(() => location.reload(), 500);
+    } else {
+      const msg = {
+        format: 'Ce n\'est pas un code Port Poisson (il doit commencer par PP1.).',
+        decode: 'Code abîmé : recopie-le en entier, sans espace.',
+        json: 'Code illisible : il a été tronqué au copier-coller.',
+        contenu: 'Code incomplet : ce n\'est pas une sauvegarde valide.',
+        stockage: 'Stockage local bloqué sur cet appareil.'
+      }[res] || 'Import impossible.';
+      $('saveHint').textContent = msg;
+    }
   });
   $('setClose').addEventListener('click', () => closeSheet('sheetSet'));
   $('btnSet').addEventListener('click', () => { renderStaff(); }, true);
