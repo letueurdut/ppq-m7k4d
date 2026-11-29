@@ -919,6 +919,22 @@ function hardReset() {
 /* ============================================================
    SAUVEGARDE
    ============================================================ */
+/* le navigateur accepte-t-il vraiment d'écrire ? (WebView, mode privé, quota) */
+function storageOK() {
+  try {
+    const k = '__pp_test__';
+    localStorage.setItem(k, '1');
+    const ok = localStorage.getItem(k) === '1';
+    localStorage.removeItem(k);
+    return ok;
+  } catch (e) { return false; }
+}
+/* navigateur intégré à une appli : stockage souvent jeté à la fermeture */
+function inAppBrowser() {
+  const ua = navigator.userAgent || '';
+  return /Telegram|Instagram|FBAN|FBAV|FB_IAB|Line\/|Twitter/i.test(ua);
+}
+
 function saveGame() {
   if (RESETTING) return false;
   try {
@@ -5442,6 +5458,11 @@ function bindInput() {
     else { lastT = performance.now(); }
   });
   window.addEventListener('pagehide', () => saveGame());
+  window.addEventListener('beforeunload', () => saveGame());
+  // filet de sécurité : une sauvegarde toutes les 5 s, même sans achat
+  if (typeof setInterval === 'function') {
+    setInterval(() => { if (!document.hidden && typeof S !== 'undefined') saveGame(); }, 5000);
+  }
 }
 
 function keyVec() {
@@ -6539,6 +6560,11 @@ function boot() {
   R.boatPos = FLEET_POS.map(p => ({ x: p.x, y: p.y }));
   if (S.rods > 1) for (let i = 1; i < S.rods; i++) R.rodT[i] = 1 + i * 0.4;
   if (loaded.offline > 0) setTimeout(() => showOffline(loaded.offline), 400);
+  // stockage : prévenir avant que la partie ne soit perdue
+  setTimeout(() => {
+    if (!storageOK()) banner('Ce navigateur ne garde pas la partie — exporte-la depuis les réglages');
+    else if (inAppBrowser()) banner('Ouvre ce lien dans Chrome ou Safari pour conserver ta partie');
+  }, 2600);
 
   bindInput();
   bindUI();
